@@ -30,7 +30,7 @@
     }
   };
   // our step name -> [Meta, TikTok, Google Ads label]. Lead means WhatsApp was opened with a filled-in request, not that it was sent.
-  const map = { lead: ['Lead', 'Lead', ids.googleLeadLabel], call: ['Contact', 'Contact', ids.googleCallLabel], check_done: ['ViewContent', 'ViewContent'] };
+  const map = { lead: ['Lead', 'Lead', ids.googleLeadLabel], call: ['Contact', 'Contact', ids.googleCallLabel], whatsapp: ['Contact', 'Contact'], check_done: ['ViewContent', 'ViewContent'] };
   const log = window.steps = [];
   const track = step => {
     log.push(step); if (!ready) return; const [m, t, g] = map[step] || [];
@@ -121,33 +121,37 @@
   // ---- Copy a message
   $$('[data-copy]').forEach(b => b.addEventListener('click', async () => { const t = document.getElementById(b.dataset.copy), was = b.textContent; try { await navigator.clipboard.writeText(t.textContent); b.textContent = 'Copied'; } catch { getSelection().selectAllChildren(t); b.textContent = 'Selected. Copy it now'; } track('message_copied'); setTimeout(() => b.textContent = was, 2500); }));
 
+  // ---- Question search, shared by the search box and the chat
+  let data;
+  const stop = new Set('a an the my our your i me we you it is are am be was do does did can could will would should have has had to of in on for and or if what how when who why which with from at by not get there this that they their them im ive any so as about much many council housing association landlord house home flat wont dont cant isnt best good fix'.split(' '));
+  const same = [['mould', 'mold', 'mildew', 'moldy', 'mouldy', 'fungus'], ['damp', 'wet', 'condensation'], ['evict', 'evicted', 'eviction', 'kicked', 'thrown'], ['compensation', 'compo', 'payout', 'money', 'pay', 'paid'], ['cost', 'fee', 'price', 'free', 'charge'], ['boiler', 'heating', 'heat', 'radiator', 'cold', 'hot'], ['leak', 'water', 'flood', 'drip'], ['rat', 'mice', 'mouse', 'pest', 'cockroach', 'bedbug', 'vermin', 'infestation'], ['solicitor', 'lawyer', 'legal'], ['ill', 'sick', 'health', 'asthma', 'breathing'], ['child', 'baby', 'kid'], ['proof', 'evidence', 'photo'], ['electric', 'socket', 'wiring', 'wire', 'electrical'], ['claim', 'sue', 'court'], ['long', 'deadline', 'time', 'days'], ['door', 'lock'], ['rent', 'arrears'], ['above', 'upstairs', 'neighbour']];
+  const stem = w => w.replace(/(ings?|ed|es|s)$/, m => w.length - m.length > 2 ? '' : m);
+  const words = t => t.toLowerCase().replace(/[’']/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+  const near = (a, b) => { // one typo apart, including swapped letters
+    if (a === b) return true; if (a.length < 4 || a[0] !== b[0] || Math.abs(a.length - b.length) > 1) return false;
+    let i = 0; while (a[i] === b[i]) i++; const x = a.slice(i), y = b.slice(i);
+    return x.slice(1) === y.slice(1) || x === y.slice(1) || x.slice(1) === y || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2)); };
+  const groups = same.map(g => g.map(stem));
+  const get = async () => data ||= (await (await fetch('/thetenantfirst/two/questions.json')).json()).map(d => ({ ...d, tq: words(d.q).map(stem), tk: words(d.k).map(stem), ta: new Set(words(d.a).map(stem)) }));
+  const hit = (list, t) => list.some(w => w === t || (t.length > 3 && w.startsWith(t))) ? 1 : list.some(w => near(w, t)) ? .7 : 0;
+  const rank = (text, loose) => {
+    const all = words(text), key = all.filter(w => !stop.has(w)); let terms = (key.length ? key : all).map(stem);
+    if (loose) terms = terms.filter(t => t.length > 2 && (groups.some(g => g.some(w => near(w, t))) || data.some(d => d.tq.includes(t)))); if (!terms.length) return [];
+    return data.map(d => {
+      let s = 0, n = 0;
+      for (const t of terms) {
+        const g = groups.find(g => g.some(w => near(w, t))) || [], syn = g.some(w => d.tq.includes(w));
+        const p = Math.max(hit(d.tq, t) * 6, hit(d.tk, t) * 4, syn ? 3 : 0, d.ta.has(t) ? 1.500 : 0); if (p) n++; s += p;
+      }
+      return [n * 2 < terms.length ? 0 : s * (n / terms.length) + (d.q.toLowerCase().includes(text.toLowerCase().trim()) ? 4 : 0), d];
+    }).filter(x => x[0] >= 2).sort((a, b) => b[0] - a[0]).slice(0, 6).map(x => x[1]);
+  };
+
   // Question search: answers stay out of the way until someone looks for them
   const box = $('[data-finder]');
   if (box) {
     const input = $('input', box), hits = $('.hits', box), count = $('.count', box), browse = $('[data-browse]');
-    let data, timer;
-    const stop = new Set('a an the my our your i me we you it is are am be was do does did can could will would should have has had to of in on for and or if what how when who why which with from at by not get there this that they their them im ive any so as about much many council housing association landlord house home flat wont dont cant isnt best good fix'.split(' '));
-    const same = [['mould', 'mold', 'mildew', 'moldy', 'mouldy', 'fungus'], ['damp', 'wet', 'condensation'], ['evict', 'evicted', 'eviction', 'kicked', 'thrown'], ['compensation', 'compo', 'payout', 'money', 'pay', 'paid'], ['cost', 'fee', 'price', 'free', 'charge'], ['boiler', 'heating', 'heat', 'radiator', 'cold', 'hot'], ['leak', 'water', 'flood', 'drip'], ['rat', 'mice', 'mouse', 'pest', 'cockroach', 'bedbug', 'vermin', 'infestation'], ['solicitor', 'lawyer', 'legal'], ['ill', 'sick', 'health', 'asthma', 'breathing'], ['child', 'baby', 'kid'], ['proof', 'evidence', 'photo'], ['electric', 'socket', 'wiring', 'wire', 'electrical'], ['claim', 'sue', 'court'], ['long', 'deadline', 'time', 'days'], ['door', 'lock'], ['rent', 'arrears'], ['above', 'upstairs', 'neighbour']];
-    const stem = w => w.replace(/(ings?|ed|es|s)$/, m => w.length - m.length > 2 ? '' : m);
-    const words = t => t.toLowerCase().replace(/[’']/g, '').split(/[^a-z0-9]+/).filter(Boolean);
-    const near = (a, b) => { // one typo apart, including swapped letters
-      if (a === b) return true; if (a.length < 4 || a[0] !== b[0] || Math.abs(a.length - b.length) > 1) return false;
-      let i = 0; while (a[i] === b[i]) i++; const x = a.slice(i), y = b.slice(i);
-      return x.slice(1) === y.slice(1) || x === y.slice(1) || x.slice(1) === y || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2)); };
-    const groups = same.map(g => g.map(stem));
-    const get = async () => data ||= (await (await fetch('/thetenantfirst/two/questions.json')).json()).map(d => ({ ...d, tq: words(d.q).map(stem), tk: words(d.k).map(stem), ta: new Set(words(d.a).map(stem)) }));
-    const hit = (list, t) => list.some(w => w === t || (t.length > 3 && w.startsWith(t))) ? 1 : list.some(w => near(w, t)) ? .7 : 0;
-    const rank = text => {
-      const all = words(text), key = all.filter(w => !stop.has(w)), terms = (key.length ? key : all).map(stem); if (!terms.length) return [];
-      return data.map(d => {
-        let s = 0, n = 0;
-        for (const t of terms) {
-          const g = groups.find(g => g.some(w => near(w, t))) || [], syn = g.some(w => d.tq.includes(w));
-          const p = Math.max(hit(d.tq, t) * 6, hit(d.tk, t) * 4, syn ? 3 : 0, d.ta.has(t) ? 1.500 : 0); if (p) n++; s += p;
-        }
-        return [n * 2 < terms.length ? 0 : s * (n / terms.length) + (d.q.toLowerCase().includes(text.toLowerCase().trim()) ? 4 : 0), d];
-      }).filter(x => x[0] >= 2).sort((a, b) => b[0] - a[0]).slice(0, 6).map(x => x[1]);
-    };
+    let timer;
     const show = async () => {
       const t = input.value.trim(); if (t.length < 3) { hits.replaceChildren(); count.textContent = ''; if (browse) browse.hidden = false; return; }
       try { await get(); } catch { count.textContent = 'Search isn’t working right now. Browse by subject instead.'; return; }
@@ -167,6 +171,59 @@
     $$('[data-try]').forEach(b => b.addEventListener('click', () => { input.value = b.dataset.try; show(); box.scrollIntoView({ block: 'nearest' }); }));
     const q = new URLSearchParams(location.search).get('q'); if (q) { input.value = q; show(); }
   }
+
+  // ---- Chat: automatic answers from the question library, then a person on WhatsApp or the phone
+  const panel = $('[data-chat]'), out = $('.log', panel), ci = $('#chat-in'), callLink = $('.dock a[href^="tel:"]').href, callText = $('.tel').textContent;
+  let opener, asked = '', greeted = false;
+  const bubble = (cls, ...kids) => { const d = el('div', '', 'msg ' + cls); d.append(...kids); out.append(d); d.scrollIntoView({ block: 'nearest' }); out.scrollTop = cls === 'you' ? out.scrollHeight : Math.max(0, d.offsetTop - 60); return d; };
+  const picks = list => { const d = el('div', '', 'picks'); list.forEach(([t, go]) => { const b = el('button', t); b.type = 'button'; b.addEventListener('click', go); d.append(b); }); return d; };
+  const ways = () => { const d = el('div', '', 'picks'), w = link('#', 'Carry on in WhatsApp'), c = link(callLink, 'Call ' + callText); w.dataset.whatsapp = $('[data-whatsapp]').dataset.whatsapp; w.target = '_blank'; w.rel = 'noopener'; d.append(w, c); return d; };
+  const answer = d => { const more = el('p', '', 'where'); if (d.s) more.append('Source: ', link(d.s, d.n)); return [el('strong', d.q), el('p', d.a), more]; };
+  const reply = async text => {
+    const t = text.toLowerCase();
+    if (/suicid|kill myself|end my life|self.?harm/.test(t)) return bubble('us', el('p', 'I’m sorry things are this hard. You can ring Samaritans free on 116 123, at any time. If you’re in danger now, ring 999.'));
+    if (/^(hi|hiya|hello|hey|thanks|thank you|cheers|ok|okay)\b.{0,12}$/.test(t)) return bubble('us', el('p', /^(th|ch|ok)/.test(t) ? 'You’re welcome. Ask me anything else about your repairs.' : 'Hello. What’s wrong with your home, or what would you like to know?'));
+    if (/\bgas\b|gas leak|spark|electric shock|shocks\b|collaps|carbon monoxide|\bon fire\b/.test(t)) bubble('us urgent', el('p', 'In danger now? If you smell gas, get out and ring 0800 111 999. If a life is at risk, ring 999. Then ring your landlord’s emergency repairs line.'));
+    if (/\b(human|real person|a person|agent|adviser|speak to|talk to|call me|ring me)\b/.test(t)) return bubble('us', el('p', 'You can reach a person on WhatsApp or by phone.'), ways());
+    try { await get(); } catch { return bubble('us', el('p', 'I can’t load the answers right now. Please message or call us instead.'), ways()); }
+    let r = rank(text); if (!r.length) r = rank(text, true);
+    if (!r.length) return bubble('us', el('p', 'I haven’t got an answer to that. Try a few words, like “mould in bedroom”, or ask a person.'), ways());
+    bubble('us', ...answer(r[0]), ...(r[1] ? [el('p', 'Did you mean one of these?', 'also'), picks(r.slice(1, 3).map(d => [d.q, () => { bubble('you', el('p', d.q)); asked = d.q; bubble('us', ...answer(d), ways()); }]))] : []), ways());
+  };
+  const send = async text => { asked = text; bubble('you', el('p', text)); await reply(text); };
+  const openChat = from => {
+    opener = from || document.activeElement; panel.hidden = false; toast.hidden = true;
+    if (!greeted) { greeted = true; track('chat_opened'); bubble('us', el('p', 'Hello. I give automatic answers about council and housing association repairs in England. What do you need help with?'), picks(['Mould keeps coming back', 'No heating or hot water', 'How much compensation?', 'Can I be evicted?'].map(x => [x, () => send(x)]))); get().catch(() => {}); }
+    ci.focus();
+  };
+  const closeChat = () => { panel.hidden = true; opener?.focus?.(); };
+  $$('[data-chat-open]').forEach(b => b.addEventListener('click', () => panel.hidden ? openChat(b) : closeChat()));
+  $('[data-chat-close]').addEventListener('click', closeChat);
+  panel.addEventListener('keydown', e => { if (e.key === 'Escape') closeChat(); });
+  $('form', panel).addEventListener('submit', e => { e.preventDefault(); const t = ci.value.trim(); if (!t) return ci.focus(); ci.value = ''; send(t); });
+
+  // ---- WhatsApp buttons: say what it's about and which advert it came from
+  document.addEventListener('click', e => {
+    const a = e.target.closest('[data-whatsapp]'); if (!a) return;
+    if (!a.dataset.whatsapp) { e.preventDefault(); if (panel.hidden) openChat(a); bubble('us', el('p', 'WhatsApp isn’t connected in this draft yet. Please call instead.'), (() => { const d = el('div', '', 'picks'); d.append(link(callLink, 'Call ' + callText)); return d; })()); return; }
+    const inChat = panel.contains(a) && asked, about = a.dataset.about;
+    a.href = `https://wa.me/${a.dataset.whatsapp}?text=${encodeURIComponent(`Hello, I’d like some help with repairs to my home.${about ? `\nProblem: ${about}` : ''}${inChat ? `\nMy question: ${asked}` : ''}${ref ? `\nRef: ${ref}` : ''}`)}`; track('whatsapp');
+  }, true);
+
+  // ---- Fact cards: one at a time, never over a form someone is filling in. Closing one stops them for the visit.
+  const toast = $('[data-toast]'), cards = [...$('[data-facts]').content.children], mem = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch {} } };
+  let turn = +mem.get('fact') || 0, left = 0, held = false;
+  const busy = () => { const c = $('[data-check]')?.getBoundingClientRect(); return document.hidden || !panel.hidden || (ask && !ask.hidden) || /INPUT|SELECT/.test(document.activeElement?.tagName) || (innerWidth < 761 && ((c && c.top < innerHeight && c.bottom > 0) || ($('.hero .cta')?.getBoundingClientRect().bottom > 60))); };
+  const tick = () => {
+    if (mem.get('fact-off') || turn >= cards.length) { if (!toast.hidden && !held && --left <= 0) toast.hidden = true; if (toast.hidden) clearInterval(clock); return; }
+    if (!toast.hidden) { if (busy()) { toast.hidden = true; left = 12; } else if (!held && --left <= 0) { toast.hidden = true; left = 18; } return; }
+    if (--left > 0 || busy()) return;
+    $('[data-toast-body]', toast).replaceChildren(cards[turn].cloneNode(true)); mem.set('fact', ++turn); toast.hidden = false; left = 11;
+  };
+  left = 6; const clock = setInterval(tick, 1000);
+  ['mouseenter', 'focusin'].forEach(n => toast.addEventListener(n, () => held = true)); ['mouseleave', 'focusout'].forEach(n => toast.addEventListener(n, () => held = false));
+  $('[data-toast-close]').addEventListener('click', () => { mem.set('fact-off', '1'); toast.hidden = true; });
+
   // Open the answer someone linked to
   const jump = () => { const t = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (t?.matches('details')) { t.open = true; t.scrollIntoView(); } };
   addEventListener('hashchange', jump); jump();
