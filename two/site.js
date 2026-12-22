@@ -85,12 +85,12 @@
     const result = () => {
       const who = val('landlord'), old = val('ago'), R = []; let h, p, talk = true;
       if (val('danger') === 'Yes') R.push(['strong', 'First, ring your landlord’s emergency repairs line. If you smell gas, get out and ring 0800 111 999. If a life is at risk, ring 999.']);
-      if (/^Private/.test(who)) { talk = false; h = 'We can’t take this one, but you’re not stuck'; p = 'Your council’s environmental health team can inspect your home and order a private landlord to act. Shelter’s advice is free.'; R.push(['a', 'Get help from Shelter', 'https://england.shelter.org.uk/housing_advice/repairs']); }
+      if (/^Private/.test(who)) { talk = false; h = 'We can’t act for you, but free help is available'; p = 'Your council’s environmental health team can inspect your home and order a private landlord to act. Shelter’s advice is free.'; R.push(['a', 'Get help from Shelter', 'https://england.shelter.org.uk/housing_advice/repairs']); }
       else if (/^I own/.test(who)) { talk = false; h = 'Start with your lease'; p = 'It says who has to repair what. The Leasehold Advisory Service can help you read it, for free.'; R.push(['a', 'Get help from LEASE', 'https://www.lease-advice.org/']); }
       else if (val('told') === 'No, not yet') { h = 'Report it today'; p = 'Your landlord’s duty usually starts once it knows. Send a message now and keep a copy. If it isn’t fixed, come back to us.'; const s = E.problem.options ? E.problem.selectedOptions[0].dataset.slug : [...$$('[name=problem]', f)].find(x => x.checked || x.type === 'hidden')?.dataset.slug; R.push(['a', 'Copy a message to send', s ? `${f.dataset.base}problems/${s}/#say` : `${f.dataset.base}problems/`]); }
-      else if (old === 'Less than 2 weeks') { h = 'Hold them to the clock'; p = 'For a serious risk, your landlord has 10 working days to investigate and 5 more to make it safe. Note the date you reported it. We can talk through what to do if they miss it.'; }
+      else if (old === 'Less than 2 weeks') { h = 'Keep a note of the deadline'; p = 'For a serious risk, your landlord has 10 working days to investigate and 5 more to make it safe. Note the date you reported it. We can talk through what to do if they miss it.'; }
       else if (old === 'More than 6 years') { h = 'Get advice soon'; p = 'There’s usually a 6-year limit on repair claims, and 3 years for an injury or illness. If the problem is still there, you may still have options. A call will help you find out.'; }
-      else { h = 'This is worth a call'; p = 'You told them, and it still isn’t fixed. We’ll go through what happened and whether a solicitor can take it on. Not every case becomes a claim, and we’ll say so if yours won’t.'; }
+      else { h = 'We may be able to help'; p = 'You told them, and it still isn’t fixed. We’ll go through what happened and whether a solicitor can take it on. Not every case becomes a claim, and we’ll say so if yours won’t.'; }
       out.replaceChildren(el('h3', h), ...R.filter(x => x[0] === 'strong').map(x => el('p', x[1], 'urgent')), el('p', p), ...R.filter(x => x[0] === 'a').map(x => { const w = el('p'); w.append(link(x[2], x[1], 'btn')); return w; }));
       contact.toggleAttribute('data-off', !talk); f.dataset.talk = talk ? '1' : '';
     };
@@ -152,7 +152,7 @@
       const t = input.value.trim(); if (t.length < 3) { hits.replaceChildren(); count.textContent = ''; if (browse) browse.hidden = false; return; }
       try { await get(); } catch { count.textContent = 'Search isn’t working right now. Browse by subject instead.'; return; }
       const r = rank(t); if (browse) browse.hidden = true;
-      if (!r.length) { count.textContent = 'We haven’t got an answer to that yet.'; const d = el('div', '', 'none'); d.append(el('p', 'Answer five quick questions instead, and ask us when we call you.'), link('/thetenantfirst/two/check/#check', 'See where I stand', 'btn')); hits.replaceChildren(d); }
+      if (!r.length) { count.textContent = 'We haven’t got an answer to that yet.'; const d = el('div', '', 'none'); d.append(el('p', 'Answer five quick questions instead, and ask us when we call you.'), link('/thetenantfirst/two/check/#check', 'Check where I stand', 'btn')); hits.replaceChildren(d); }
       else {
         count.textContent = r.length === 1 ? '1 answer' : `${r.length} closest answers`;
         hits.replaceChildren(...r.map((d, i) => {
